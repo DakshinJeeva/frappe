@@ -1298,8 +1298,28 @@ def cast_name(column: str) -> str:
 
 
 def check_parent_permission(parent, child_doctype):
+	# If no parent is given, child tables have no DocPerm entries of their own,
+	# so we check if the user has read access to any parent doctype that has
+	# this child table as a field. This mirrors how Frappe normally resolves
+	# permissions for child tables.
+	if not parent:
+		parent_doctypes = frappe.get_all(
+			"DocField",
+			filters={"fieldtype": "Table", "options": child_doctype},
+			pluck="parent",
+		)
+		parent_doctypes += frappe.get_all(
+			"Custom Field",
+			filters={"fieldtype": "Table", "options": child_doctype},
+			pluck="dt",
+		)
+		for parent_dt in set(parent_doctypes):
+			if frappe.permissions.has_permission(parent_dt, raise_exception=False):
+				return
+		raise frappe.PermissionError
+
+	# existing logic
 	if parent:
-		# User may pass fake parent and get the information from the child table
 		if child_doctype and not (
 			frappe.db.exists("DocField", {"parent": parent, "options": child_doctype})
 			or frappe.db.exists("Custom Field", {"dt": parent, "options": child_doctype})
@@ -1309,7 +1329,6 @@ def check_parent_permission(parent, child_doctype):
 		if frappe.permissions.has_permission(parent):
 			return
 
-	# Either parent not passed or the user doesn't have permission on parent doctype of child table!
 	raise frappe.PermissionError
 
 
